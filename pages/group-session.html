@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Стрельба взвода — Огневая кафедра</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Стрельба для взвода</h1>
+        <p>Общие параметры занятия и результат по каждому ученику.</p>
+      </div>
+      <button class="btn btn-primary" id="saveBtn" type="button">Сохранить всем</button>
+    </div>
+
+    <section class="panel">
+      <div class="form-grid" id="common"></div>
+    </section>
+
+    <section class="panel" style="margin-top:16px">
+      <h2>Результаты</h2>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Ученик</th>
+              <th>Результат</th>
+              <th>Попадания</th>
+              <th>Оценка</th>
+              <th>Сдал</th>
+              <th>Время</th>
+              <th>Заметка</th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    let students = [];
+    let catalogs = null;
+
+    SA.ready(async () => {
+      SA.mountNav();
+      SA.refreshStatusPill();
+      const groups = (await SA.api.groups.list()).items;
+      catalogs = await SA.api.catalogs.all();
+      const opt = (arr) => arr.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("");
+      const gradeOpt = catalogs.grading_criteria
+        .map((x) => `<option value="${x.id}">${esc(x.name)}</option>`)
+        .join("");
+
+      document.getElementById("common").innerHTML = `
+        <div class="field"><label>Группа</label>
+          <select id="group_id">${groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("")}</select></div>
+        <div class="field"><label>Дата</label><input id="session_date" type="date" /></div>
+        <div class="field"><label>Оружие</label><select id="weapon"><option value="">—</option>${opt(catalogs.weapons)}</select></div>
+        <div class="field"><label>Упражнение</label><select id="exercise"><option value="">—</option>${opt(catalogs.exercises)}</select></div>
+        <div class="field"><label>Дистанция</label><select id="distance"><option value="">—</option>${opt(catalogs.distances)}</select></div>
+        <div class="field"><label>Мишень</label><select id="target"><option value="">—</option>${opt(catalogs.targets)}</select></div>
+        <div class="field"><label>Вид занятия</label><select id="session_type"><option value="">—</option>${opt(catalogs.session_types)}</select></div>
+        <div class="field"><label>Критерий оценки</label><select id="grading_criterion_id"><option value="">—</option>${gradeOpt}</select></div>
+      `;
+      document.getElementById("session_date").value = new Date().toISOString().slice(0, 10);
+      document.getElementById("group_id").onchange = loadStudents;
+      document.getElementById("saveBtn").onclick = saveAll;
+      await loadStudents();
+    });
+
+    async function loadStudents() {
+      const group_id = document.getElementById("group_id").value;
+      students = (await SA.api.students.list({ group_id })).items;
+      const tb = document.getElementById("rows");
+      if (!students.length) {
+        tb.innerHTML = `<tr><td colspan="7" class="muted">В группе нет учеников</td></tr>`;
+        return;
+      }
+      tb.innerHTML = students
+        .map(
+          (s) => `<tr data-id="${s.id}">
+            <td>${esc(s.full_name)}</td>
+            <td><input data-f="score" type="number" step="0.1" value="0" style="width:90px" /></td>
+            <td><input data-f="hits" type="number" step="0.1" style="width:90px" /></td>
+            <td><input data-f="grade" style="width:120px" /></td>
+            <td><select data-f="passed"><option value="">—</option><option value="1">да</option><option value="0">нет</option></select></td>
+            <td><input data-f="session_time" style="width:90px" placeholder="1:20" /></td>
+            <td><input data-f="note" style="width:140px" /></td>
+          </tr>`
+        )
+        .join("");
+    }
+
+    async function saveAll() {
+      const group_id = Number(document.getElementById("group_id").value);
+      const session_date = document.getElementById("session_date").value;
+      if (!session_date) {
+        SA.toast("Укажите дату", "error");
+        return;
+      }
+      const rows = [...document.querySelectorAll("#rows tr[data-id]")].map((tr) => {
+        const val = (f) => tr.querySelector(`[data-f="${f}"]`).value;
+        const hits = val("hits");
+        const passed = val("passed");
+        return {
+          student_id: Number(tr.dataset.id),
+          score: Number(val("score") || 0),
+          hits: hits === "" ? null : Number(hits),
+          grade: val("grade"),
+          passed: passed === "" ? null : Number(passed),
+          session_time: val("session_time"),
+          note: val("note"),
+        };
+      });
+      const criterion = document.getElementById("grading_criterion_id").value;
+      const result = await SA.api.groups.sessions(group_id, {
+        session_date,
+        rows,
+        weapon: document.getElementById("weapon").value,
+        exercise: document.getElementById("exercise").value,
+        distance: document.getElementById("distance").value,
+        target: document.getElementById("target").value,
+        session_type: document.getElementById("session_type").value,
+        grading_criterion_id: criterion ? Number(criterion) : null,
+      });
+      SA.toast(`Создано стрельб: ${result.created}`, "ok");
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  </script>
+</body>
+</html>

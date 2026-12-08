@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Импорт — Огневая кафедра</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Импорт</h1>
+        <p>Полноценный мастер Excel/журнала остаётся в десктоп-клиенте. Здесь — быстрый вход в данные через веб.</p>
+      </div>
+    </div>
+
+    <div class="grid grid-2">
+      <section class="panel">
+        <h2>Excel / CSV</h2>
+        <p class="muted">Откройте десктоп-приложение → «Импорт Excel/CSV». Веб-версия работает с уже импортированными локальными данными и синхронизацией.</p>
+        <div class="cta-row" style="margin-top:14px">
+          <a class="btn btn-secondary" href="/pages/students.html">К ученикам</a>
+        </div>
+      </section>
+      <section class="panel">
+        <h2>Журнал</h2>
+        <p class="muted">Импорт журнала с OCR/распознаванием — в десктопе. После импорта данные появятся здесь сразу (общая SQLite).</p>
+        <div class="cta-row" style="margin-top:14px">
+          <a class="btn btn-primary" href="/pages/group-session.html">Внести стрельбу вручную</a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    SA.ready(() => {
+      SA.mountNav();
+      SA.refreshStatusPill();
+    });
+  </script>
+</body>
+</html>

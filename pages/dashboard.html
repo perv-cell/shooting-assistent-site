@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Обзор — Огневая кафедра</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Обзор</h1>
+        <p>Локальные данные этого компьютера. Онлайн — по секретному ключу после подтверждения в Telegram.</p>
+      </div>
+      <div class="cta-row">
+        <a class="btn btn-secondary" href="/pages/students.html">Ученики</a>
+        <a class="btn btn-primary" href="/pages/group-session.html">Стрельба взвода</a>
+      </div>
+    </div>
+
+    <div class="grid grid-4" id="stats"></div>
+
+    <div class="grid grid-2" style="margin-top:16px">
+      <section class="panel">
+        <h2>Группы / взводы</h2>
+        <div class="toolbar">
+          <button class="btn btn-primary" id="addGroupBtn" type="button">Новая группа</button>
+        </div>
+        <div class="list" id="groupsList"></div>
+      </section>
+      <section class="panel">
+        <h2>Быстрый доступ</h2>
+        <div class="list">
+          <a class="list-item" href="/pages/students.html"><span>Карточки учеников</span><span class="meta">поиск · правка</span></a>
+          <a class="list-item" href="/pages/charts.html"><span>Графики взвода</span><span class="meta">динамика</span></a>
+          <a class="list-item" href="/pages/catalogs.html"><span>Справочники</span><span class="meta">оружие · мишени</span></a>
+          <a class="list-item" href="/pages/online.html"><span>Онлайн / sync</span><span class="meta">ключ · Telegram</span></a>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    SA.ready(async () => {
+      SA.mountNav();
+      await SA.refreshStatusPill();
+      await load();
+
+      document.getElementById("addGroupBtn").onclick = () => {
+        SA.modal({
+          title: "Новая группа",
+          bodyHtml: `
+            <div class="field"><label>Название</label><input id="gName" placeholder="1 взвод" /></div>
+            <div class="field" style="margin-top:10px"><label>Описание</label><input id="gDesc" /></div>`,
+          onConfirm: async (root) => {
+            const name = root.querySelector("#gName").value.trim();
+            if (!name) throw new Error("Укажите название");
+            await SA.api.groups.create({
+              name,
+              description: root.querySelector("#gDesc").value.trim(),
+            });
+            SA.toast("Группа создана", "ok");
+            await load();
+          },
+        });
+      };
+    });
+
+    async function load() {
+      try {
+        const [st, groups] = await Promise.all([SA.api.status(), SA.api.groups.list()]);
+        const s = st.summary || {};
+        document.getElementById("stats").innerHTML = `
+          <div class="stat"><div class="label">Учеников</div><div class="value">${s.students ?? 0}</div></div>
+          <div class="stat"><div class="label">Стрельб</div><div class="value">${s.sessions ?? 0}</div></div>
+          <div class="stat"><div class="label">Средний результат</div><div class="value">${s.avg_score != null ? s.avg_score.toFixed(1) : "—"}</div></div>
+          <div class="stat"><div class="label">Сдал / не сдал</div><div class="value">${s.passed ?? 0}<span class="muted" style="font-size:1rem"> / ${s.failed ?? 0}</span></div></div>`;
+        const list = document.getElementById("groupsList");
+        if (!groups.items.length) {
+          list.innerHTML = `<div class="empty">Пока нет групп — создайте первую.</div>`;
+          return;
+        }
+        list.innerHTML = groups.items
+          .map(
+            (g) => `<a class="list-item" href="/pages/students.html?group_id=${g.id}">
+              <span>${escapeHtml(g.name)}</span><span class="meta">открыть</span></a>`
+          )
+          .join("");
+      } catch (err) {
+        SA.toast(err.message || String(err), "error");
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  </script>
+</body>
+</html>

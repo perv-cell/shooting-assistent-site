@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Карточка ученика — Огневая кафедра</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1 id="title">Ученик</h1>
+        <p id="subtitle" class="muted"></p>
+      </div>
+      <div class="cta-row">
+        <button class="btn btn-secondary" id="editBtn" type="button">Изменить</button>
+        <button class="btn btn-primary" id="addSessionBtn" type="button">Стрельба</button>
+        <button class="btn btn-danger" id="delBtn" type="button">Удалить</button>
+      </div>
+    </div>
+
+    <div class="grid grid-3" id="meta"></div>
+
+    <div class="grid grid-2" style="margin-top:16px">
+      <section class="panel">
+        <h2>Динамика результата</h2>
+        <div class="chart-box"><canvas id="chart"></canvas></div>
+      </section>
+      <section class="panel">
+        <h2>Замечания</h2>
+        <div class="toolbar">
+          <button class="btn btn-secondary" id="addRemark" type="button">Добавить</button>
+        </div>
+        <div class="list" id="remarks"></div>
+      </section>
+    </div>
+
+    <section class="panel" style="margin-top:16px">
+      <h2>Стрельбы</h2>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th>Дата</th><th>Результат</th><th>Попадания</th><th>Оценка</th>
+              <th>Оружие</th><th>Упражнение</th><th></th>
+            </tr>
+          </thead>
+          <tbody id="sessions"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    let studentId = null;
+    let payload = null;
+    let chart;
+
+    SA.ready(async () => {
+      SA.mountNav();
+      SA.refreshStatusPill();
+      studentId = Number(SA.qs("id"));
+      if (!studentId) {
+        SA.toast("Не указан id ученика", "error");
+        return;
+      }
+      document.getElementById("addSessionBtn").onclick = openSession;
+      document.getElementById("addRemark").onclick = openRemark;
+      document.getElementById("editBtn").onclick = openEdit;
+      document.getElementById("delBtn").onclick = async () => {
+        if (!confirm("Удалить ученика и все стрельбы?")) return;
+        await SA.api.students.remove(studentId);
+        location.href = "/pages/students.html";
+      };
+      await reload();
+    });
+
+    async function reload() {
+      payload = await SA.api.students.get(studentId);
+      const s = payload.student;
+      document.getElementById("title").textContent = s.full_name;
+      document.getElementById("subtitle").textContent = [s.rank, s.group_name, s.personal_number]
+        .filter(Boolean)
+        .join(" · ");
+      document.getElementById("meta").innerHTML = `
+        <div class="stat"><div class="label">Курс</div><div class="value" style="font-size:1.2rem">${esc(s.course || "—")}</div></div>
+        <div class="stat"><div class="label">Специальность</div><div class="value" style="font-size:1.2rem">${esc(s.specialty || "—")}</div></div>
+        <div class="stat"><div class="label">Стрельб</div><div class="value">${payload.sessions.length}</div></div>`;
+
+      const remarks = document.getElementById("remarks");
+      remarks.innerHTML = payload.remarks.length
+        ? payload.remarks
+            .map(
+              (r) => `<div class="list-item"><div><div>${esc(r.text)}</div>
+                <div class="meta">${esc(r.author_name)} · ${esc(r.created_at)}</div></div></div>`
+            )
+            .join("")
+        : `<div class="empty">Замечаний пока нет</div>`;
+
+      const tb = document.getElementById("sessions");
+      tb.innerHTML = payload.sessions.length
+        ? payload.sessions
+            .map(
+              (x) => `<tr>
+                <td>${esc(x.session_date)}</td>
+                <td>${x.score}</td>
+                <td>${x.hits ?? "—"}</td>
+                <td>${esc(x.grade || "—")}</td>
+                <td>${esc(x.weapon || "—")}</td>
+                <td>${esc(x.exercise || "—")}</td>
+                <td><button class="btn btn-ghost" data-del="${x.id}" type="button">✕</button></td>
+              </tr>`
+            )
+            .join("")
+        : `<tr><td colspan="7" class="muted">Нет стрельб</td></tr>`;
+      tb.querySelectorAll("[data-del]").forEach((btn) => {
+        btn.onclick = async (e) => {
+          e.stopPropagation();
+          await SA.api.sessions.remove(Number(btn.dataset.del));
+          SA.toast("Стрельба удалена", "ok");
+          await reload();
+        };
+      });
+
+      renderChart(payload.chart);
+    }
+
+    function renderChart(c) {
+      const ctx = document.getElementById("chart");
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: c.labels,
+          datasets: [
+            {
+              label: "Результат",
+              data: c.scores,
+              borderColor: "#c9a227",
+              backgroundColor: "rgba(201,162,39,0.15)",
+              tension: 0.35,
+              fill: true,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: "#a7b7ab" } } },
+          scales: {
+            x: { ticks: { color: "#a7b7ab" }, grid: { color: "rgba(255,255,255,0.04)" } },
+            y: { ticks: { color: "#a7b7ab" }, grid: { color: "rgba(255,255,255,0.04)" } },
+          },
+        },
+      });
+    }
+
+    async function openSession() {
+      const cats = await SA.api.catalogs.all();
+      const opt = (arr) => arr.map((x) => `<option value="${esc(x.name)}">${esc(x.name)}</option>`).join("");
+      SA.modal({
+        title: "Новая стрельба",
+        bodyHtml: `
+          <div class="form-grid">
+            <div class="field"><label>Дата</label><input id="session_date" type="date" /></div>
+            <div class="field"><label>Результат</label><input id="score" type="number" step="0.1" value="0" /></div>
+            <div class="field"><label>Попадания</label><input id="hits" type="number" step="0.1" /></div>
+            <div class="field"><label>Оценка</label><input id="grade" /></div>
+            <div class="field"><label>Оружие</label><select id="weapon"><option value="">—</option>${opt(cats.weapons)}</select></div>
+            <div class="field"><label>Упражнение</label><select id="exercise"><option value="">—</option>${opt(cats.exercises)}</select></div>
+            <div class="field"><label>Дистанция</label><select id="distance"><option value="">—</option>${opt(cats.distances)}</select></div>
+            <div class="field"><label>Мишень</label><select id="target"><option value="">—</option>${opt(cats.targets)}</select></div>
+            <div class="field" style="grid-column:1/-1"><label>Заметка</label><textarea id="note"></textarea></div>
+          </div>`,
+        onConfirm: async (root) => {
+          const session_date = root.querySelector("#session_date").value;
+          if (!session_date) throw new Error("Укажите дату");
+          const hitsVal = root.querySelector("#hits").value;
+          await SA.api.sessions.create({
+            student_id: studentId,
+            session_date,
+            score: Number(root.querySelector("#score").value || 0),
+            hits: hitsVal === "" ? null : Number(hitsVal),
+            grade: root.querySelector("#grade").value,
+            weapon: root.querySelector("#weapon").value || null,
+            exercise: root.querySelector("#exercise").value,
+            distance: root.querySelector("#distance").value || null,
+            target: root.querySelector("#target").value,
+            note: root.querySelector("#note").value,
+          });
+          SA.toast("Стрельба сохранена", "ok");
+          await reload();
+        },
+      });
+      const dateInput = document.querySelector("#session_date");
+      if (dateInput) dateInput.value = new Date().toISOString().slice(0, 10);
+    }
+
+    function openRemark() {
+      SA.modal({
+        title: "Замечание",
+        bodyHtml: `<div class="field"><label>Текст</label><textarea id="text"></textarea></div>`,
+        onConfirm: async (root) => {
+          const text = root.querySelector("#text").value.trim();
+          if (!text) throw new Error("Введите текст");
+          await SA.api.students.addRemark(studentId, { text });
+          SA.toast("Добавлено", "ok");
+          await reload();
+        },
+      });
+    }
+
+    async function openEdit() {
+      const s = payload.student;
+      const groups = (await SA.api.groups.list()).items;
+      const groupOpts = groups
+        .map((g) => `<option value="${g.id}" ${g.id === s.group_id ? "selected" : ""}>${esc(g.name)}</option>`)
+        .join("");
+      SA.modal({
+        title: "Редактировать",
+        bodyHtml: `
+          <div class="form-grid">
+            <div class="field"><label>ФИО</label><input id="full_name" value="${esc(s.full_name)}" /></div>
+            <div class="field"><label>Личный номер</label><input id="personal_number" value="${esc(s.personal_number)}" /></div>
+            <div class="field"><label>Звание</label><input id="rank" value="${esc(s.rank)}" /></div>
+            <div class="field"><label>Курс</label><input id="course" value="${esc(s.course)}" /></div>
+            <div class="field"><label>Специальность</label><input id="specialty" value="${esc(s.specialty)}" /></div>
+            <div class="field"><label>Телефон</label><input id="phone" value="${esc(s.phone)}" /></div>
+            <div class="field" style="grid-column:1/-1"><label>Группа</label>
+              <select id="group_id"><option value="">—</option>${groupOpts}</select></div>
+            <div class="field" style="grid-column:1/-1"><label>Заметки</label><textarea id="notes">${esc(s.notes)}</textarea></div>
+          </div>`,
+        onConfirm: async (root) => {
+          const gid = root.querySelector("#group_id").value;
+          await SA.api.students.update(studentId, {
+            full_name: root.querySelector("#full_name").value,
+            personal_number: root.querySelector("#personal_number").value,
+            rank: root.querySelector("#rank").value,
+            course: root.querySelector("#course").value,
+            specialty: root.querySelector("#specialty").value,
+            phone: root.querySelector("#phone").value,
+            notes: root.querySelector("#notes").value,
+            group_id: gid ? Number(gid) : null,
+          });
+          SA.toast("Сохранено", "ok");
+          await reload();
+        },
+      });
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  </script>
+</body>
+</html>

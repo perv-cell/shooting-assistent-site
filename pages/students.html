@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ученики — Огневая кафедра</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Ученики</h1>
+        <p>Фильтр по взводу, поиск по ФИО и личному номеру.</p>
+      </div>
+      <button class="btn btn-primary" id="addStudent" type="button">Новый ученик</button>
+    </div>
+
+    <section class="panel">
+      <div class="toolbar">
+        <div class="field" style="min-width:220px">
+          <label>Группа</label>
+          <select id="groupFilter"></select>
+        </div>
+        <div class="field" style="flex:1;min-width:220px">
+          <label>Поиск</label>
+          <input id="search" placeholder="ФИО, личный номер, звание…" />
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead>
+            <tr>
+              <th>ФИО</th>
+              <th>Звание</th>
+              <th>Группа</th>
+              <th>Личный №</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    let groups = [];
+
+    SA.ready(async () => {
+      SA.mountNav();
+      SA.refreshStatusPill();
+      groups = (await SA.api.groups.list()).items;
+      const sel = document.getElementById("groupFilter");
+      const preset = SA.qs("group_id");
+      sel.innerHTML =
+        `<option value="">Все доступные</option>` +
+        groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("");
+      if (preset) sel.value = preset;
+      sel.onchange = load;
+      document.getElementById("search").oninput = debounce(load, 200);
+      document.getElementById("addStudent").onclick = openCreate;
+      await load();
+    });
+
+    async function load() {
+      const group_id = document.getElementById("groupFilter").value || null;
+      const search = document.getElementById("search").value.trim();
+      const data = await SA.api.students.list({ group_id, search });
+      const tbody = document.getElementById("tbody");
+      if (!data.items.length) {
+        tbody.innerHTML = `<tr><td colspan="4" class="muted">Никого не найдено</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = data.items
+        .map(
+          (s) => `<tr data-id="${s.id}">
+            <td>${esc(s.full_name)}</td>
+            <td>${esc(s.rank || "—")}</td>
+            <td>${esc(s.group_name || "—")}</td>
+            <td>${esc(s.personal_number || "—")}</td>
+          </tr>`
+        )
+        .join("");
+      tbody.querySelectorAll("tr[data-id]").forEach((tr) => {
+        tr.onclick = () => (location.href = `/pages/student.html?id=${tr.dataset.id}`);
+      });
+    }
+
+    function openCreate() {
+      const groupOpts = groups
+        .map((g) => `<option value="${g.id}">${esc(g.name)}</option>`)
+        .join("");
+      SA.modal({
+        title: "Новый ученик",
+        bodyHtml: `
+          <div class="form-grid">
+            <div class="field"><label>ФИО</label><input id="full_name" /></div>
+            <div class="field"><label>Личный номер</label><input id="personal_number" /></div>
+            <div class="field"><label>Звание</label><input id="rank" /></div>
+            <div class="field"><label>Курс</label><input id="course" /></div>
+            <div class="field"><label>Специальность</label><input id="specialty" /></div>
+            <div class="field"><label>Телефон</label><input id="phone" /></div>
+            <div class="field" style="grid-column:1/-1"><label>Группа</label>
+              <select id="group_id"><option value="">—</option>${groupOpts}</select></div>
+            <div class="field" style="grid-column:1/-1"><label>Заметки</label><textarea id="notes"></textarea></div>
+          </div>`,
+        onConfirm: async (root) => {
+          const full_name = root.querySelector("#full_name").value.trim();
+          if (!full_name) throw new Error("Укажите ФИО");
+          const gid = root.querySelector("#group_id").value;
+          await SA.api.students.create({
+            full_name,
+            personal_number: root.querySelector("#personal_number").value,
+            rank: root.querySelector("#rank").value,
+            course: root.querySelector("#course").value,
+            specialty: root.querySelector("#specialty").value,
+            phone: root.querySelector("#phone").value,
+            notes: root.querySelector("#notes").value,
+            group_id: gid ? Number(gid) : null,
+          });
+          SA.toast("Ученик добавлен", "ok");
+          await load();
+        },
+      });
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+    function debounce(fn, ms) {
+      let t;
+      return (...a) => {
+        clearTimeout(t);
+        t = setTimeout(() => fn(...a), ms);
+      };
+    }
+  </script>
+</body>
+</html>

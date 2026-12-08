@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Огневая кафедра — помощник преподавателя</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+</head>
+<body class="landing-only">
+  <div class="shell">
+    <section class="hero">
+      <div class="hero-visual" aria-hidden="true"></div>
+      <div class="hero-copy">
+        <div class="eyebrow">Помощник огневой кафедры</div>
+        <h1>Огневая кафедра</h1>
+        <p>Многостраничная веб-версия для учёта стрельб, взводов и синхронизации — красивее и динамичнее десктоп-клиента, с теми же данными и ручками.</p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="/pages/dashboard.html">Открыть веб-версию</a>
+          <a class="btn btn-secondary" href="/pages/online.html">Онлайн и синхронизация</a>
+        </div>
+      </div>
+    </section>
+  </div>
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    SA.ready(() => {
+      SA.mountNav({ landing: true });
+      SA.refreshStatusPill();
+    });
+  </script>
+</body>
+</html>

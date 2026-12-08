@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Справочники — Огневая кафедра</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Справочники</h1>
+        <p>Оружие, упражнения, мишени, дистанции, нормативы и критерии.</p>
+      </div>
+    </div>
+
+    <div class="tabs" id="tabs"></div>
+    <section class="panel">
+      <div class="toolbar">
+        <button class="btn btn-primary" id="addBtn" type="button">Добавить</button>
+      </div>
+      <div class="list" id="list"></div>
+    </section>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    const TABS = [
+      { key: "weapons", path: "weapons", label: "Оружие" },
+      { key: "exercises", path: "exercises", label: "Упражнения" },
+      { key: "targets", path: "targets", label: "Мишени" },
+      { key: "distances", path: "distances", label: "Дистанции" },
+      { key: "norm_times", path: "norm-times", label: "Время норматива" },
+      { key: "session_types", path: "session-types", label: "Виды занятий" },
+      { key: "grading_criteria", path: "grading", label: "Критерии", grading: true },
+    ];
+    let active = TABS[0];
+    let data = null;
+
+    SA.ready(async () => {
+      SA.mountNav();
+      SA.refreshStatusPill();
+      const tabs = document.getElementById("tabs");
+      tabs.innerHTML = TABS.map(
+        (t, i) => `<button class="tab ${i === 0 ? "active" : ""}" data-i="${i}" type="button">${t.label}</button>`
+      ).join("");
+      tabs.querySelectorAll(".tab").forEach((btn) => {
+        btn.onclick = () => {
+          tabs.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          active = TABS[Number(btn.dataset.i)];
+          render();
+        };
+      });
+      document.getElementById("addBtn").onclick = addItem;
+      await reload();
+    });
+
+    async function reload() {
+      data = await SA.api.catalogs.all();
+      render();
+    }
+
+    function render() {
+      const items = data[active.key] || [];
+      const list = document.getElementById("list");
+      if (!items.length) {
+        list.innerHTML = `<div class="empty">Пусто — добавьте первую запись</div>`;
+        return;
+      }
+      list.innerHTML = items
+        .map((item) => {
+          const extra = active.grading
+            ? ` · отл ≥ ${item.excellent_min} / хор ≥ ${item.good_min} / уд ≥ ${item.satisfactory_min}`
+            : item.description
+              ? ` · ${esc(item.description)}`
+              : "";
+          return `<div class="list-item">
+            <div><div>${esc(item.name)}</div><div class="meta">${extra}</div></div>
+            <button class="btn btn-ghost" data-id="${item.id}" type="button">Удалить</button>
+          </div>`;
+        })
+        .join("");
+      list.querySelectorAll("[data-id]").forEach((btn) => {
+        btn.onclick = async () => {
+          await SA.api.catalogs.remove(active.path, Number(btn.dataset.id));
+          SA.toast("Удалено", "ok");
+          await reload();
+        };
+      });
+    }
+
+    function addItem() {
+      if (active.grading) {
+        SA.modal({
+          title: "Критерий оценивания",
+          bodyHtml: `
+            <div class="form-grid">
+              <div class="field" style="grid-column:1/-1"><label>Название</label><input id="name" /></div>
+              <div class="field"><label>Выстрелов</label><input id="shots_required" type="number" value="10" /></div>
+              <div class="field"><label>Отлично от</label><input id="excellent_min" type="number" step="0.1" value="9" /></div>
+              <div class="field"><label>Хорошо от</label><input id="good_min" type="number" step="0.1" value="7" /></div>
+              <div class="field"><label>Удовл. от</label><input id="satisfactory_min" type="number" step="0.1" value="5" /></div>
+            </div>`,
+          onConfirm: async (root) => {
+            const name = root.querySelector("#name").value.trim();
+            if (!name) throw new Error("Укажите название");
+            await SA.api.catalogs.add("grading", {
+              name,
+              shots_required: Number(root.querySelector("#shots_required").value || 1),
+              excellent_min: Number(root.querySelector("#excellent_min").value),
+              good_min: Number(root.querySelector("#good_min").value),
+              satisfactory_min: Number(root.querySelector("#satisfactory_min").value),
+            });
+            SA.toast("Добавлено", "ok");
+            await reload();
+          },
+        });
+        return;
+      }
+      SA.modal({
+        title: active.label,
+        bodyHtml: `
+          <div class="field"><label>Название</label><input id="name" /></div>
+          <div class="field" style="margin-top:10px"><label>Описание</label><input id="description" /></div>`,
+        onConfirm: async (root) => {
+          const name = root.querySelector("#name").value.trim();
+          if (!name) throw new Error("Укажите название");
+          await SA.api.catalogs.add(active.path, {
+            name,
+            description: root.querySelector("#description").value.trim(),
+          });
+          SA.toast("Добавлено", "ok");
+          await reload();
+        },
+      });
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  </script>
+</body>
+</html>

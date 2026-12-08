@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Графики — Огневая кафедра</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Графики взвода</h1>
+        <p>Средний результат по датам и индивидуальные серии.</p>
+      </div>
+      <div class="field" style="min-width:240px">
+        <label>Группа</label>
+        <select id="group"></select>
+      </div>
+    </div>
+
+    <div class="grid grid-2">
+      <section class="panel">
+        <h2>Средний результат по датам</h2>
+        <div class="chart-box"><canvas id="avgChart"></canvas></div>
+      </section>
+      <section class="panel">
+        <h2>Ученики</h2>
+        <div class="chart-box"><canvas id="stuChart"></canvas></div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    let avgChart, stuChart;
+    const palette = ["#c9a227", "#8fb399", "#c4734a", "#7eb6d6", "#d4a5c9", "#e8c45a", "#5fbf8a"];
+
+    SA.ready(async () => {
+      SA.mountNav();
+      SA.refreshStatusPill();
+      const groups = (await SA.api.groups.list()).items;
+      const sel = document.getElementById("group");
+      if (!groups.length) {
+        sel.innerHTML = `<option>Нет групп</option>`;
+        return;
+      }
+      sel.innerHTML = groups.map((g) => `<option value="${g.id}">${esc(g.name)}</option>`).join("");
+      sel.onchange = load;
+      await load();
+    });
+
+    async function load() {
+      const id = Number(document.getElementById("group").value);
+      const data = await SA.api.groups.charts(id);
+      const labels = data.timeline.map((t) => t.session_date);
+      const avg = data.timeline.map((t) => t.avg_score);
+
+      if (avgChart) avgChart.destroy();
+      avgChart = new Chart(document.getElementById("avgChart"), {
+        type: "bar",
+        data: {
+          labels,
+          datasets: [{
+            label: "Средний результат",
+            data: avg,
+            backgroundColor: "rgba(201,162,39,0.55)",
+            borderRadius: 8,
+          }],
+        },
+        options: chartOpts(),
+      });
+
+      if (stuChart) stuChart.destroy();
+      stuChart = new Chart(document.getElementById("stuChart"), {
+        type: "line",
+        data: {
+          datasets: data.series.map((s, i) => ({
+            label: s.full_name,
+            data: s.points.map((p) => ({ x: p.date, y: p.score })),
+            borderColor: palette[i % palette.length],
+            tension: 0.35,
+            spanGaps: true,
+          })),
+        },
+        options: {
+          ...chartOpts(),
+          parsing: false,
+          scales: {
+            x: {
+              type: "category",
+              labels: [...new Set(data.series.flatMap((s) => s.points.map((p) => p.date)))].sort(),
+              ticks: { color: "#a7b7ab" },
+              grid: { color: "rgba(255,255,255,0.04)" },
+            },
+            y: { ticks: { color: "#a7b7ab" }, grid: { color: "rgba(255,255,255,0.04)" } },
+          },
+        },
+      });
+    }
+
+    function chartOpts() {
+      return {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#a7b7ab" } } },
+        scales: {
+          x: { ticks: { color: "#a7b7ab" }, grid: { color: "rgba(255,255,255,0.04)" } },
+          y: { ticks: { color: "#a7b7ab" }, grid: { color: "rgba(255,255,255,0.04)" } },
+        },
+      };
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  </script>
+</body>
+</html>

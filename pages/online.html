@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Онлайн — Огневая кафедра</title>
+  <link rel="stylesheet" href="/assets/css/main.css" />
+</head>
+<body>
+  <main class="page">
+    <div class="page-head">
+      <div>
+        <h1>Онлайн и синхронизация</h1>
+        <p>Те же ручки, что у десктопа: заявка → Telegram → ключ → sync с shootin-service.</p>
+      </div>
+      <div class="cta-row">
+        <button class="btn btn-ghost" id="logoutBtn" type="button" hidden>Выйти из онлайн</button>
+        <button class="btn btn-primary" id="syncBtn" type="button">Синхронизация</button>
+      </div>
+    </div>
+
+    <div class="grid grid-2">
+      <section class="panel">
+        <h2>Сервер</h2>
+        <div class="form-grid">
+          <div class="field" style="grid-column:1/-1">
+            <label>Адрес sync-сервиса</label>
+            <input id="server_url" placeholder="http://127.0.0.1:8000" />
+          </div>
+          <div class="field" style="grid-column:1/-1">
+            <label>HTTP-прокси (опционально)</label>
+            <input id="http_proxy" placeholder="http://127.0.0.1:7890" />
+          </div>
+        </div>
+        <div class="cta-row" style="margin-top:14px">
+          <button class="btn btn-secondary" id="saveCfg" type="button">Сохранить</button>
+          <button class="btn btn-primary" id="requestBtn" type="button">Отправить заявку</button>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Ключ доступа</h2>
+        <div class="field">
+          <label>Секретный ключ из Telegram</label>
+          <input id="access_key" placeholder="вставьте ключ" />
+        </div>
+        <div class="cta-row" style="margin-top:14px">
+          <button class="btn btn-primary" id="activateBtn" type="button">Войти в онлайн</button>
+          <button class="btn btn-ghost" id="pollBtn" type="button">Проверить статус</button>
+        </div>
+        <p class="muted" id="statusText" style="margin-top:16px"></p>
+      </section>
+    </div>
+  </main>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/shell.js"></script>
+  <script>
+    SA.ready(async () => {
+      SA.mountNav();
+      await refresh();
+      document.getElementById("saveCfg").onclick = saveCfg;
+      document.getElementById("requestBtn").onclick = requestAccess;
+      document.getElementById("activateBtn").onclick = activate;
+      document.getElementById("pollBtn").onclick = poll;
+      document.getElementById("syncBtn").onclick = syncNow;
+      document.getElementById("logoutBtn").onclick = logoutOnline;
+      setInterval(pollQuiet, 5000);
+    });
+
+    async function refresh() {
+      const st = await SA.api.status();
+      document.getElementById("server_url").value = st.server_url || "";
+      document.getElementById("statusText").innerHTML = renderStatus(st);
+      document.getElementById("logoutBtn").hidden = !st.online_enabled;
+      SA.refreshStatusPill();
+    }
+
+    function renderStatus(st) {
+      if (st.online_enabled) {
+        return `<span class="ok">ONLINE</span> · ключ …${esc(st.license_hint || "****")} · ревизия ${st.sync_revision}`;
+      }
+      if (st.pending_device_auth) {
+        return `<span class="warn">Ожидаем разрешение устройства в Telegram</span>`;
+      }
+      if (st.pending_request_code) {
+        return `<span class="warn">Заявка отправлена</span> · код <code>${esc(st.pending_request_code)}</code>`;
+      }
+      return `<span class="muted">OFFLINE — локальные данные этого ПК</span>`;
+    }
+
+    async function saveCfg() {
+      await SA.api.online.config({
+        server_url: document.getElementById("server_url").value,
+        http_proxy: document.getElementById("http_proxy").value,
+      });
+      SA.toast("Адрес сохранён", "ok");
+      await refresh();
+    }
+
+    async function requestAccess() {
+      try {
+        await saveCfg();
+        const data = await SA.api.online.requestAccess();
+        SA.toast(`Заявка ${data.request_code || ""} отправлена`, "ok");
+        await refresh();
+      } catch (err) {
+        SA.toast(err.message || String(err), "error");
+      }
+    }
+
+    async function activate() {
+      try {
+        const key = document.getElementById("access_key").value.trim();
+        if (!key) throw new Error("Вставьте ключ");
+        const data = await SA.api.online.activate(key);
+        SA.toast(data.status === "pending_device_auth" ? "Ждём одобрения устройства" : "Онлайн активен", "ok");
+        await refresh();
+      } catch (err) {
+        SA.toast(err.message || String(err), "error");
+      }
+    }
+
+    async function poll() {
+      try {
+        const data = await SA.api.online.status();
+        if (data.status === "approved") SA.toast("Заявка одобрена — введите ключ", "ok");
+        if (data.status === "active") SA.toast("Сессия активна", "ok");
+        await refresh();
+      } catch (err) {
+        SA.toast(err.message || String(err), "error");
+      }
+    }
+
+    async function pollQuiet() {
+      try {
+        await SA.api.online.status();
+        await refresh();
+      } catch {
+        /* ignore */
+      }
+    }
+
+    async function syncNow() {
+      try {
+        const result = await SA.api.sync();
+        SA.toast(`Sync: ${result.status} · rev ${result.revision}`, "ok");
+        await refresh();
+      } catch (err) {
+        SA.toast(err.message || String(err), "error");
+      }
+    }
+
+    async function logoutOnline() {
+      if (!confirm("Выйти из онлайн на этом ПК? Локальные данные останутся.")) return;
+      try {
+        await SA.api.online.logout();
+        SA.toast("Онлайн выключен", "ok");
+        await refresh();
+      } catch (err) {
+        SA.toast(err.message || String(err), "error");
+        await refresh();
+      }
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+  </script>
+</body>
+</html>
